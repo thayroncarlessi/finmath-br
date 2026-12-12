@@ -5,7 +5,7 @@ from __future__ import annotations
 from collections.abc import Iterable
 from dataclasses import dataclass
 from datetime import date
-from math import isfinite
+from math import exp, isfinite, log, log1p
 
 from finmath_br.day_count import DayCountConvention, year_fraction
 
@@ -152,8 +152,24 @@ def yield_to_maturity(
     if any(flow.amount < 0 for flow in flows) or not any(flow.amount > 0 for flow in flows):
         raise ValueError("yield solver requires non-negative cash flows")
 
+    # Zero-time payments are independent of yield, even on non-business days.
+    terms = [
+        (year_fraction(settlement, flow.payment_date, day_count), flow.amount)
+        for flow in flows
+        if flow.amount > 0
+    ]
+    fixed = sum(amount for years, amount in terms if years == 0)
+    future = [(years, log(amount)) for years, amount in terms if years > 0]
+    if not future or price <= fixed:
+        raise ValueError("price does not admit a unique yield in the supported domain")
+
     def residual(rate: float) -> float:
-        return present_value(flows, settlement, rate, day_count=day_count) - price
+        # An extreme lower bound can overflow for long maturities. Only its sign matters.
+        log_factor = log1p(rate)
+        try:
+            return sum(exp(value - years * log_factor) for years, value in future) - (price - fixed)
+        except OverflowError:
+            return float("inf")
 
     lower = -0.999999999
     upper = 1.0
