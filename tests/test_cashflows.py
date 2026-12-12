@@ -84,3 +84,16 @@ def test_cashflow_validations() -> None:
 def test_yield_solver_validations(price, flows, kwargs, match: str) -> None:
     with pytest.raises(ValueError, match=match):
         yield_to_maturity(flows, date(2026, 1, 2), price, **kwargs)
+
+
+def test_long_maturity_yield() -> None:
+    start = date(2026, 1, 5)
+    flows = [CashFlow(date(2066, 1, 5), 100)]
+    rate = yield_to_maturity(flows, start, 90, day_count="actual/365")
+    assert present_value(flows, start, rate, day_count="actual/365") == pytest.approx(90)
+
+
+def test_same_day_payment_has_no_unique_yield() -> None:
+    start = date(2026, 1, 5)
+    with pytest.raises(ValueError, match="unique yield"):
+        yield_to_maturity([CashFlow(start, 100)], start, 100)
